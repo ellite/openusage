@@ -95,6 +95,10 @@
               <input type="hidden" id="gemini-bl" />
               <input type="hidden" id="gemini-sid" />
             </div>
+            <div class="form-group">
+              <label for="gemini-plan">Plan (optional)</label>
+              <input type="text" id="gemini-plan" placeholder="e.g. Google AI Pro" />
+            </div>
           </div>
 
           <!-- Config Form: DeepSeek -->
@@ -211,6 +215,10 @@
 
           <!-- Config Form: Custom API -->
           <div id="config-custom" class="config-section" style="display: none;">
+            <div class="form-group">
+              <label for="custom-plan">Plan (optional)</label>
+              <input type="text" id="custom-plan" placeholder="Shown on the card; overrides any Plan field" />
+            </div>
             <div class="form-group">
               <label for="custom-icon-url">Icon URL (optional)</label>
               <input type="text" id="custom-icon-url" placeholder="https://example.com/favicon.png" />
@@ -1605,6 +1613,8 @@
         (document.getElementById('opencode-org-id') as HTMLInputElement).value = cfg.opencode_org_id || '';
         (document.getElementById('mistral-key') as HTMLInputElement).value = cfg.mistral_api_key || '';
         (document.getElementById('custom-icon-url') as HTMLInputElement).value = cfg.generic_icon_url || '';
+        (document.getElementById('custom-plan') as HTMLInputElement).value = cfg.manual_plan || '';
+        (document.getElementById('gemini-plan') as HTMLInputElement).value = cfg.manual_plan || '';
         (document.getElementById('custom-url') as HTMLInputElement).value = cfg.generic_url || '';
         (document.getElementById('custom-method') as HTMLSelectElement).value = cfg.generic_method || 'POST';
         (document.getElementById('custom-api-key') as HTMLInputElement).value = cfg.generic_api_key || '';
@@ -1867,6 +1877,7 @@
 
       return {
         generic_icon_url: (document.getElementById('custom-icon-url') as HTMLInputElement).value.trim(),
+        manual_plan: (document.getElementById('custom-plan') as HTMLInputElement).value.trim(),
         generic_url: (document.getElementById('custom-url') as HTMLInputElement).value.trim(),
         generic_method: (document.getElementById('custom-method') as HTMLSelectElement).value,
         generic_api_key: (document.getElementById('custom-api-key') as HTMLInputElement).value.trim(),
@@ -2219,6 +2230,7 @@
           gemini_at_token: (document.getElementById('gemini-at-token') as HTMLInputElement).value.trim(),
           gemini_bl: (document.getElementById('gemini-bl') as HTMLInputElement).value.trim(),
           gemini_sid: (document.getElementById('gemini-sid') as HTMLInputElement).value.trim(),
+          manual_plan: (document.getElementById('gemini-plan') as HTMLInputElement).value.trim(),
         };
       } else if (type === 'deepseek') {
         config = {

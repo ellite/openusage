@@ -201,6 +201,19 @@ async def _check_thresholds_and_notify(user_service: dict, data: dict):
             await set_service_notify_armed(svc_id, threshold_type, True)
 
 
+def _apply_manual_plan(svc_type: str, config: dict, data: dict) -> None:
+    """A plan typed in by the user wins over whatever the provider reported.
+    Only Gemini and Custom cards offer the setting."""
+    plan = str(config.get("manual_plan") or "").strip()
+    if not plan or not isinstance(data, dict):
+        return
+    if svc_type == "gemini":
+        data["plan"] = plan
+    elif svc_type == "custom":
+        fields = [f for f in (data.get("fields") or []) if f.get("type") != "plan"]
+        data["fields"] = [{"label": "Plan", "type": "plan", "symbol": "", "value": plan, "history": False}] + fields
+
+
 async def _live_fetch_and_save(user_service: dict) -> dict:
     svc_id = user_service["id"]
     svc_type = user_service["service_type"]
@@ -234,6 +247,7 @@ async def _live_fetch_and_save(user_service: dict) -> dict:
 
         if result.get("status") == "ok":
             data = result.get("data", {})
+            _apply_manual_plan(svc_type, config, data)
             saved = await save_service_usage(svc_id, data)
             if not saved:
                 # The service was deleted while its provider request was in
