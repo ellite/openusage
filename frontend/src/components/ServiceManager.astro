@@ -28,6 +28,7 @@
               <option value="chatgpt">ChatGPT</option>
               <option value="ollama_cloud">Ollama Cloud</option>
               <option value="opencode">OpenCode</option>
+              <option value="opencode_api">OpenCode Go (API key)</option>
               <option value="mistral">Mistral</option>
             </select>
           </div>
@@ -154,6 +155,14 @@
               <label for="chatgpt-cookies">Cookies String</label>
               <input type="text" id="chatgpt-cookies" placeholder="__Secure-next-auth.session-token=...; cf_clearance=...; _puid=..." />
               <p class="msg-hint">Include the Cloudflare clearance cookie (cf_clearance) from the same request — it expires in a few hours, so re-paste when fetches start failing even though you're still logged in.</p>
+            </div>
+          </div>
+
+          <!-- Config Form: OpenCode Go (API key) -->
+          <div id="config-opencode_api" class="config-section" style="display: none;">
+            <div class="form-group">
+              <label for="opencode-api-key">API Key</label>
+              <input type="password" id="opencode-api-key" placeholder="oc_sk_..." />
             </div>
           </div>
 
@@ -1022,6 +1031,7 @@
       { id: 'deepseek', name: 'DeepSeek', icon: '/icons/deepseek.svg', defaultName: 'DeepSeek API' },
       { id: 'ollama_cloud', name: 'Ollama Cloud', icon: '/icons/ollama.png', defaultName: 'Ollama Cloud' },
       { id: 'opencode', name: 'OpenCode', icon: '/icons/opencode.svg', defaultName: 'OpenCode' },
+      { id: 'opencode_api', name: 'OpenCode Go (API key)', icon: '/icons/opencode.svg', defaultName: 'OpenCode Go' },
       { id: 'mistral', name: 'Mistral', icon: '/icons/mistral.svg', defaultName: 'Mistral' },
     ];
     const SERVICE_TEMPLATE_MAP: Record<string, typeof SERVICE_TEMPLATES[number]> =
@@ -1325,6 +1335,7 @@
       mistral: ['monthly'],
       ollama_cloud: ['session'],
       opencode: ['session', 'weekly', 'monthly'],
+      opencode_api: ['session', 'weekly', 'monthly'],
       deepseek: [],
       openai: [],
       custom: [],
@@ -1589,6 +1600,7 @@
         (document.getElementById('openai-org-id') as HTMLInputElement).value = cfg.openai_org_id || '';
         (document.getElementById('chatgpt-cookies') as HTMLInputElement).value = cfg.chatgpt_cookies || '';
         (document.getElementById('ollama_cloud-cookies') as HTMLInputElement).value = cfg.ollama_cookies || '';
+        (document.getElementById('opencode-api-key') as HTMLInputElement).value = cfg.opencode_api_key || '';
         (document.getElementById('opencode-cookies') as HTMLInputElement).value = cfg.opencode_cookies || '';
         (document.getElementById('opencode-org-id') as HTMLInputElement).value = cfg.opencode_org_id || '';
         (document.getElementById('mistral-key') as HTMLInputElement).value = cfg.mistral_api_key || '';
@@ -2229,6 +2241,10 @@
       } else if (type === 'ollama_cloud') {
         config = {
           ollama_cookies: (document.getElementById('ollama_cloud-cookies') as HTMLInputElement).value.trim(),
+        };
+      } else if (type === 'opencode_api') {
+        config = {
+          opencode_api_key: (document.getElementById('opencode-api-key') as HTMLInputElement).value.trim(),
         };
       } else if (type === 'opencode') {
         config = {

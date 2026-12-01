@@ -524,6 +524,7 @@ import ServiceManager from '../components/ServiceManager.astro';
   :global(.openai-bg)   { background: color-mix(in srgb, var(--openai) 18%, var(--surface)); }
   :global(.chatgpt-bg)  { background: color-mix(in srgb, var(--chatgpt) 18%, var(--surface)); }
   :global(.ollama_cloud-bg) { background: color-mix(in srgb, var(--ollama_cloud) 18%, var(--surface)); }
+  :global(.opencode_api-bg) { background: color-mix(in srgb, var(--opencode) 18%, var(--surface)); }
   :global(.opencode-bg) { background: color-mix(in srgb, var(--opencode) 18%, var(--surface)); }
   :global(.mistral-bg)  { background: color-mix(in srgb, var(--mistral) 18%, var(--surface)); }
   :global(.custom-bg)   { background: color-mix(in srgb, var(--custom) 18%, var(--surface)); }
@@ -1320,6 +1321,7 @@ import ServiceManager from '../components/ServiceManager.astro';
       chatgpt: '<img src="/icons/chatgpt.svg" alt="" />',
       ollama_cloud: '<img src="/icons/ollama.png" alt="" />',
       opencode: '<img src="/icons/opencode.svg" alt="" />',
+      opencode_api: '<img src="/icons/opencode.svg" alt="" />',
       mistral: '<img src="/icons/mistral.svg" alt="" />',
       custom: '<img src="/icons/custom.svg" alt="" />',
     };
@@ -1652,7 +1654,7 @@ import ServiceManager from '../components/ServiceManager.astro';
       body.innerHTML = staleWarning + html;
       setAccent(svcId, severities.length ? worstSeverity(severities) : 'ok');
 
-    } else if (type === 'opencode') {
+    } else if (type === 'opencode' || type === 'opencode_api') {
       // Go subscribers get 5-hour / weekly / monthly meters (spend-based, in $);
       // everyone also gets their Zen credit balance and this month's spend.
       let html = planRow(d.plan ? escapeHtml(String(d.plan)) : null);

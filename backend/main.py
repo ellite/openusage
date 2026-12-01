@@ -85,6 +85,7 @@ from fetchers.mistral import fetch_mistral
 from fetchers.chatgpt import fetch_chatgpt
 from fetchers.ollama_cloud import fetch_ollama_cloud
 from fetchers.opencode import fetch_opencode
+from fetchers.opencode_api import fetch_opencode_api
 from fetchers.generic import fetch_generic, test_generic
 
 ENABLE_ACCOUNT_CREATION = os.getenv("ENABLE_ACCOUNT_CREATION", "true").lower() in ("true", "1", "yes")
@@ -109,6 +110,7 @@ SERVICE_FETCHERS = {
     "chatgpt": fetch_chatgpt,
     "ollama_cloud": fetch_ollama_cloud,
     "opencode": fetch_opencode,
+    "opencode_api": fetch_opencode_api,
     "custom": fetch_generic,
 }
 

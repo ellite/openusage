@@ -70,6 +70,7 @@
 | OpenAI | Current-month organization spend, optionally credit balance and subscription details | Admin API key, with optional browser-session import |
 | Ollama Cloud | Plan, account balance, free-usage percentage, and reset time | Browser cURL import |
 | OpenCode | Go subscription meters, Zen credit balance, and monthly spend | Browser cURL import |
+| OpenCode Go (API key) | Go 5-hour, weekly and monthly meters (percent used) | API key |
 | Mistral | Plan, monthly Vibe allowance, and monthly Studio (API) allowance | API key (Vibe Code or La Plateforme key) |
 | Custom API | Any fields you pick from a JSON response, for providers with no dedicated integration | Your own URL/method/headers/body |
 

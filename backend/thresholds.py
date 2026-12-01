@@ -16,6 +16,7 @@ APPLICABLE_THRESHOLDS = {
     "mistral": ("monthly",),
     "ollama_cloud": ("session",),
     "opencode": ("session", "weekly", "monthly"),
+    "opencode_api": ("session", "weekly", "monthly"),
     "deepseek": (),
     "openai": (),
     "custom": (),
@@ -81,7 +82,7 @@ def extract_usage_percentages(service_type: str, data: dict) -> dict:
         if pct is not None:
             out["session"] = pct
 
-    elif service_type == "opencode":
+    elif service_type in ("opencode", "opencode_api"):
         # Go's 5-hour / weekly / monthly meters (absent without a Go subscription).
         for key, bucket in (("five_hour", "session"), ("week", "weekly"), ("month", "monthly")):
             pct = _num((data.get(key) or {}).get("percent_used"))
