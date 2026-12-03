@@ -102,7 +102,7 @@ class FetchTests(unittest.TestCase):
         "aistudio_billing_account": "000000-AAAAAA-BBBBBB",
     }
 
-    def _run(self, handler, config=None):
+    def _run(self, handler, config=None, on_config_update=None):
         seen = {}
 
         def capture(request):
@@ -117,7 +117,7 @@ class FetchTests(unittest.TestCase):
             return real_client(*args, **kwargs)
 
         with patch.object(aistudio.httpx, "AsyncClient", client):
-            result = asyncio.run(fetch_aistudio(dict(config or self.CONFIG)))
+            result = asyncio.run(fetch_aistudio(dict(config or self.CONFIG), on_config_update))
         return result, seen.get("request")
 
     def test_not_configured(self):
@@ -134,7 +134,47 @@ class FetchTests(unittest.TestCase):
     def test_expired_session(self):
         result, _ = self._run(lambda r: httpx.Response(401, json=[16, "Unauthenticated"]))
         self.assertEqual(result["status"], "error")
+        self.assertTrue(result["error"].startswith(aistudio.SESSION_EXPIRED_MSG))
+        self.assertIn("Firefox", result["error"])
+
+    ROTATING = {**CONFIG, "aistudio_cookies": CONFIG["aistudio_cookies"] + "; __Secure-1PSID=p1; __Secure-1PSIDTS=old"}
+
+    def test_rotated_cookies_saved_even_when_request_fails(self):
+        saved = []
+
+        async def save(updates):
+            saved.append(updates)
+
+        async def rotate(cookies):
+            return {"__Secure-1PSIDTS": "new"}
+
+        def boom(request):
+            raise httpx.ConnectError("down")
+
+        with patch.object(aistudio, "_rotate_1psidts", rotate):
+            result, _ = self._run(boom, self.ROTATING, save)
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(len(saved), 1)
+        self.assertIn("__Secure-1PSIDTS=new", saved[0]["aistudio_cookies"])
+
+    def test_response_cookies_saved_and_renewed_session_error_is_plain(self):
+        saved = []
+
+        async def save(updates):
+            saved.append(updates)
+
+        async def rotate(cookies):
+            return {"__Secure-1PSIDTS": "new"}
+
+        def expired(request):
+            self.assertIn("__Secure-1PSIDTS=new", request.headers["cookie"])
+            return httpx.Response(401, headers={"set-cookie": "SIDCC=fresh; Domain=.google.com; Path=/"})
+
+        with patch.object(aistudio, "_rotate_1psidts", rotate):
+            result, _ = self._run(expired, self.ROTATING, save)
         self.assertEqual(result["error"], aistudio.SESSION_EXPIRED_MSG)
+        self.assertEqual(len(saved), 2)
+        self.assertIn("SIDCC=fresh", saved[1]["aistudio_cookies"])
 
 
 if __name__ == "__main__":

@@ -178,6 +178,16 @@ def parse_credits(payload, now: datetime | None = None) -> dict:
     return data
 
 
+async def _save_cookies(cookies: dict, saved: dict, on_config_update) -> None:
+    """Write the cookie string back to the service config if anything
+    changed since `saved` (updated in place to what's now persisted)."""
+    if cookies == saved or not on_config_update:
+        return
+    await on_config_update({"aistudio_cookies": _serialize_cookies(cookies)})
+    saved.clear()
+    saved.update(cookies)
+
+
 async def fetch_aistudio(config: dict = None, on_config_update=None) -> dict:
     config = config or {}
     cookies_raw = config.get("aistudio_cookies")
@@ -193,12 +203,19 @@ async def fetch_aistudio(config: dict = None, on_config_update=None) -> dict:
     # Same Google account session as Gemini, so the same __Secure-1PSIDTS
     # rotation keeps it alive between imports. A failure here is not fatal:
     # the cookies may still be good.
+    renewed = False
     if "__Secure-1PSID" in cookies:
         try:
             rotated = await _rotate_1psidts(cookies) or {}
-            cookies.update({k: v for k, v in rotated.items() if v})
         except Exception as e:
             logger.warning("AI Studio cookie rotation failed, continuing: %s", type(e).__name__)
+            rotated = {}
+        renewed = bool(rotated.get("__Secure-1PSIDTS")
+                       and rotated["__Secure-1PSIDTS"] != cookies.get("__Secure-1PSIDTS"))
+        cookies.update({k: v for k, v in rotated.items() if v})
+        # Persist straight away, like Gemini: if the credits call below fails,
+        # the freshly issued cookies must not be lost with it.
+        await _save_cookies(cookies, original, on_config_update)
 
     auth = _sapisid_auth(cookies)
     if not auth:
@@ -226,11 +243,17 @@ async def fetch_aistudio(config: dict = None, on_config_update=None) -> dict:
     except Exception as e:
         return {"configured": True, "status": "error", "error": f"Request failed: {type(e).__name__}"}
 
-    if cookies != original and on_config_update:
-        await on_config_update({"aistudio_cookies": _serialize_cookies(cookies)})
+    await _save_cookies(cookies, original, on_config_update)
 
     if r.status_code in (401, 403):
-        return {"configured": True, "status": "error", "error": SESSION_EXPIRED_MSG}
+        error = SESSION_EXPIRED_MSG
+        if not renewed:
+            error += (
+                ". Google did not renew the session cookie: sessions copied from "
+                "Brave, Chrome or Edge are bound to that browser and can't be renewed "
+                "here, so import the cURL from Firefox for a session that keeps itself alive"
+            )
+        return {"configured": True, "status": "error", "error": error}
     if r.status_code >= 400:
         detail = r.text[:200].strip()
         return {"configured": True, "status": "error", "error": f"HTTP {r.status_code}: {detail}"}
