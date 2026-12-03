@@ -14,6 +14,7 @@ APPLICABLE_THRESHOLDS = {
     "chatgpt": ("session", "weekly"),
     "copilot": ("monthly",),
     "mistral": ("monthly",),
+    "aistudio": ("monthly",),
     "ollama_cloud": ("session",),
     "opencode": ("session", "weekly", "monthly"),
     "opencode_api": ("session", "weekly", "monthly"),
@@ -77,6 +78,12 @@ def extract_usage_percentages(service_type: str, data: dict) -> dict:
         if pcts:
             out["monthly"] = max(pcts)
 
+    elif service_type == "aistudio":
+        # Monthly credit grant: percent of this month's credit spent.
+        pct = _num(data.get("percent_used"))
+        if pct is not None:
+            out["monthly"] = pct
+
     elif service_type == "ollama_cloud":
         pct = _num(data.get("percent_used"))
         if pct is not None:
@@ -132,6 +139,13 @@ def extract_history_metrics(service_type: str, data: dict) -> dict:
                     "unit": block.get("currency") or "EUR",
                     "value": round(budget * pct / 100, 2),
                 }
+
+    elif service_type == "aistudio":
+        currency = data.get("currency") or "USD"
+        for key, label in (("remaining", "Credit remaining"), ("used", "Credit used")):
+            value = _num(data.get(key))
+            if value is not None:
+                out[key] = {"label": label, "unit": currency, "value": value}
 
     elif service_type == "custom":
         out.update(_custom_history_metrics(data))

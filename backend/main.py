@@ -75,9 +75,10 @@ import oidc
 import two_factor as mfa
 import push_notifier
 from thresholds import APPLICABLE_THRESHOLDS, extract_history_metrics, extract_usage_percentages
-from curl_parse import parse_curl, parse_gemini_curl, parse_openai_session_curl, parse_chatgpt_curl, parse_ollama_curl, parse_opencode_curl
+from curl_parse import parse_curl, parse_gemini_curl, parse_openai_session_curl, parse_chatgpt_curl, parse_ollama_curl, parse_opencode_curl, parse_aistudio_curl
 from fetchers.claude import fetch_claude
 from fetchers.gemini import fetch_gemini
+from fetchers.aistudio import fetch_aistudio
 from fetchers.deepseek import fetch_deepseek
 from fetchers.copilot import fetch_copilot, start_device_flow, poll_device_flow
 from fetchers.openai_api import fetch_openai
@@ -103,6 +104,7 @@ STALE_DATA_MULTIPLIER = 3
 SERVICE_FETCHERS = {
     "claude": fetch_claude,
     "gemini": fetch_gemini,
+    "aistudio": fetch_aistudio,
     "deepseek": fetch_deepseek,
     "copilot": fetch_copilot,
     "openai": fetch_openai,
@@ -240,7 +242,7 @@ async def _live_fetch_and_save(user_service: dict) -> dict:
         logger.info("Starting live fetch for %s (%s, id=%s)...", svc_name, svc_type, svc_id)
         if svc_type == "gemini":
             result = await fetcher(config, on_config_update=_on_config_update, service_id=svc_id)
-        elif svc_type == "chatgpt":
+        elif svc_type in ("chatgpt", "aistudio"):
             result = await fetcher(config, on_config_update=_on_config_update)
         else:
             result = await fetcher(config)
@@ -1143,6 +1145,15 @@ async def opencode_import_curl(item: CurlItem):
     except ValueError as e:
         return {"status": "error", "error": str(e)}
 
+
+
+@app.post("/api/import-curl/aistudio")
+async def aistudio_import_curl(item: CurlItem):
+    try:
+        parsed = parse_aistudio_curl(item.curl)
+        return {"status": "ok", **parsed}
+    except ValueError as e:
+        return {"status": "error", "error": str(e)}
 
 class GenericTestRequest(BaseModel):
     config: dict

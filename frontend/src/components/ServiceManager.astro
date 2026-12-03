@@ -22,6 +22,7 @@
               <option value="custom">Custom API</option>
               <option value="claude">Claude (Anthropic)</option>
               <option value="gemini">Google Gemini</option>
+              <option value="aistudio">Google AI Studio</option>
               <option value="deepseek">DeepSeek</option>
               <option value="copilot">GitHub Copilot</option>
               <option value="openai">OpenAI</option>
@@ -187,6 +188,27 @@
               <input type="text" id="opencode-org-id" placeholder="org_..." />
               <p class="msg-hint">Filled in automatically from the cURL (the <code>x-org-id</code> header). Shows your Go meters, if subscribed, and your Zen credit balance and spend.</p>
             </div>
+          </div>
+
+          <!-- Config Form: Google AI Studio (billing credits) -->
+          <div id="config-aistudio" class="config-section" style="display: none;">
+            <div class="curl-box">
+              <label>Import from cURL</label>
+              <textarea id="aistudio-curl" placeholder="On aistudio.google.com open the billing page, then DevTools → Network → find BatchGetCredits → Copy as cURL..."></textarea>
+              <button type="button" id="aistudio-parse-btn" class="btn btn-sm">Parse cURL</button>
+              <span id="aistudio-curl-msg" class="msg-hint"></span>
+            </div>
+            <div class="form-group">
+              <label for="aistudio-cookies">Cookies String</label>
+              <input type="text" id="aistudio-cookies" placeholder="SID=...; SAPISID=...; __Secure-1PSID=..." />
+            </div>
+            <div class="form-group">
+              <label for="aistudio-billing-account">Billing Account</label>
+              <input type="text" id="aistudio-billing-account" placeholder="000000-AAAAAA-BBBBBB" />
+              <p class="msg-hint">Filled in automatically from the cURL. Shows the credit left on that billing account (e.g. the Developer Program monthly credit).</p>
+            </div>
+            <input type="hidden" id="aistudio-api-key" />
+            <input type="hidden" id="aistudio-authuser" />
           </div>
 
           <!-- Config Form: Ollama Cloud -->
@@ -1033,6 +1055,7 @@
       { id: 'custom', name: 'Custom API', icon: '/icons/custom.svg', defaultName: 'Custom API' },
       { id: 'claude', name: 'Claude (Anthropic)', icon: '/icons/claude.svg', defaultName: 'Claude Pro' },
       { id: 'gemini', name: 'Google Gemini', icon: '/icons/gemini.svg', defaultName: 'Gemini Advanced' },
+      { id: 'aistudio', name: 'Google AI Studio', icon: '/icons/gemini.svg', defaultName: 'AI Studio' },
       { id: 'chatgpt', name: 'ChatGPT', icon: '/icons/chatgpt.svg', defaultName: 'ChatGPT Plus' },
       { id: 'copilot', name: 'GitHub Copilot', icon: '/icons/copilot-white.svg', defaultName: 'GitHub Copilot' },
       { id: 'openai', name: 'OpenAI', icon: '/icons/openai.svg', defaultName: 'OpenAI API' },
@@ -1341,6 +1364,7 @@
       chatgpt: ['session', 'weekly'],
       copilot: ['monthly'],
       mistral: ['monthly'],
+      aistudio: ['monthly'],
       ollama_cloud: ['session'],
       opencode: ['session', 'weekly', 'monthly'],
       opencode_api: ['session', 'weekly', 'monthly'],
@@ -1608,6 +1632,10 @@
         (document.getElementById('openai-org-id') as HTMLInputElement).value = cfg.openai_org_id || '';
         (document.getElementById('chatgpt-cookies') as HTMLInputElement).value = cfg.chatgpt_cookies || '';
         (document.getElementById('ollama_cloud-cookies') as HTMLInputElement).value = cfg.ollama_cookies || '';
+        (document.getElementById('aistudio-cookies') as HTMLInputElement).value = cfg.aistudio_cookies || '';
+        (document.getElementById('aistudio-billing-account') as HTMLInputElement).value = cfg.aistudio_billing_account || '';
+        (document.getElementById('aistudio-api-key') as HTMLInputElement).value = cfg.aistudio_api_key || '';
+        (document.getElementById('aistudio-authuser') as HTMLInputElement).value = cfg.aistudio_authuser || '';
         (document.getElementById('opencode-api-key') as HTMLInputElement).value = cfg.opencode_api_key || '';
         (document.getElementById('opencode-cookies') as HTMLInputElement).value = cfg.opencode_cookies || '';
         (document.getElementById('opencode-org-id') as HTMLInputElement).value = cfg.opencode_org_id || '';
@@ -1660,6 +1688,9 @@
         document.querySelectorAll('#service-form input[type="text"], #service-form input[type="password"], #service-form textarea').forEach((el: any) => {
           if (el.id !== 'edit-service-id') el.value = '';
         });
+        ['aistudio-api-key', 'aistudio-authuser'].forEach((id) => {
+          (document.getElementById(id) as HTMLInputElement).value = '';
+        });
         (document.getElementById('custom-method') as HTMLSelectElement).value = 'POST';
         const fieldsList = document.getElementById('custom-fields-list');
         if (fieldsList) fieldsList.innerHTML = '';
@@ -1675,7 +1706,7 @@
       const testResultEl = document.getElementById('custom-test-result');
       if (testResultEl) testResultEl.innerHTML = '';
 
-      ['claude-curl-msg', 'gemini-curl-msg', 'openai-curl-msg', 'chatgpt-curl-msg', 'ollama_cloud-curl-msg', 'opencode-curl-msg']
+      ['claude-curl-msg', 'gemini-curl-msg', 'openai-curl-msg', 'chatgpt-curl-msg', 'ollama_cloud-curl-msg', 'opencode-curl-msg', 'aistudio-curl-msg']
         .forEach((id) => {
           const message = document.getElementById(id);
           if (message) {
@@ -2118,6 +2149,34 @@
       }
     });
 
+    document.getElementById('aistudio-parse-btn')?.addEventListener('click', async () => {
+      const curl = (document.getElementById('aistudio-curl') as HTMLTextAreaElement).value;
+      const msg = document.getElementById('aistudio-curl-msg');
+      try {
+        const r = await fetch('/api/import-curl/aistudio', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ curl })
+        });
+        const res = await r.json();
+        if (res.status === 'ok') {
+          (document.getElementById('aistudio-cookies') as HTMLInputElement).value = res.cookies;
+          (document.getElementById('aistudio-billing-account') as HTMLInputElement).value = res.billing_account;
+          (document.getElementById('aistudio-api-key') as HTMLInputElement).value = res.api_key || '';
+          (document.getElementById('aistudio-authuser') as HTMLInputElement).value = res.authuser || '';
+          if (msg) {
+            msg.textContent = 'Successfully parsed cookies and billing account!';
+            msg.className = 'msg-hint success';
+          }
+        } else throw new Error(res.error);
+      } catch (e: any) {
+        if (msg) {
+          msg.textContent = e.message || 'Failed to parse cURL';
+          msg.className = 'msg-hint error';
+        }
+      }
+    });
+
     // Copilot Device Login
     let copilotPollActive = false;
     let copilotPollTimeout: any = null;
@@ -2249,6 +2308,13 @@
       } else if (type === 'chatgpt') {
         config = {
           chatgpt_cookies: (document.getElementById('chatgpt-cookies') as HTMLInputElement).value.trim(),
+        };
+      } else if (type === 'aistudio') {
+        config = {
+          aistudio_cookies: (document.getElementById('aistudio-cookies') as HTMLInputElement).value.trim(),
+          aistudio_billing_account: (document.getElementById('aistudio-billing-account') as HTMLInputElement).value.trim(),
+          aistudio_api_key: (document.getElementById('aistudio-api-key') as HTMLInputElement).value.trim(),
+          aistudio_authuser: (document.getElementById('aistudio-authuser') as HTMLInputElement).value.trim(),
         };
       } else if (type === 'ollama_cloud') {
         config = {

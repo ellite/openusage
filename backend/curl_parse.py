@@ -135,3 +135,27 @@ def parse_gemini_curl(curl_text: str) -> dict:
         "sid": sid,
     }
 
+
+
+_BILLING_ACCOUNT_RE = re.compile(r"billingAccounts/([A-Za-z0-9-]+)")
+
+
+def parse_aistudio_curl(curl_text: str) -> dict:
+    """AI Studio's BatchGetCredits request: the Google session cookies, the
+    billing account (only in the request body), and AI Studio's web API key
+    plus account index headers."""
+    parsed = parse_curl(curl_text)
+    m = _BILLING_ACCOUNT_RE.search(curl_text)
+    if not m:
+        raise ValueError(
+            "Could not find a billing account — copy the BatchGetCredits request "
+            "from AI Studio's billing page (its body has billingAccounts/…)."
+        )
+    if "SAPISID=" not in parsed["cookies"]:
+        raise ValueError("The cookies have no SAPISID — copy the request while signed in to AI Studio.")
+    return {
+        "cookies": parsed["cookies"],
+        "billing_account": m.group(1),
+        "api_key": find_header(curl_text, "x-goog-api-key") or "",
+        "authuser": find_header(curl_text, "x-goog-authuser") or "0",
+    }

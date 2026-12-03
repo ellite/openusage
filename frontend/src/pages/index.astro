@@ -519,6 +519,7 @@ import ServiceManager from '../components/ServiceManager.astro';
 
   :global(.claude-bg)   { background: color-mix(in srgb, var(--claude) 18%, var(--surface)); }
   :global(.gemini-bg)   { background: color-mix(in srgb, var(--gemini) 18%, var(--surface)); }
+  :global(.aistudio-bg) { background: color-mix(in srgb, var(--gemini) 18%, var(--surface)); }
   :global(.deepseek-bg) { background: color-mix(in srgb, var(--deepseek) 18%, var(--surface)); }
   :global(.copilot-bg)  { background: color-mix(in srgb, var(--copilot) 18%, var(--surface)); }
   :global(.openai-bg)   { background: color-mix(in srgb, var(--openai) 18%, var(--surface)); }
@@ -1280,6 +1281,16 @@ import ServiceManager from '../components/ServiceManager.astro';
       endpoint: '/api/import-curl/ollama_cloud',
       apply: (res, cfg) => ({ ...cfg, ollama_cookies: res.cookies }),
     },
+    aistudio: {
+      endpoint: '/api/import-curl/aistudio',
+      apply: (res, cfg) => ({
+        ...cfg,
+        aistudio_cookies: res.cookies,
+        aistudio_billing_account: res.billing_account,
+        aistudio_api_key: res.api_key || cfg.aistudio_api_key,
+        aistudio_authuser: res.authuser || cfg.aistudio_authuser,
+      }),
+    },
     opencode: {
       endpoint: '/api/import-curl/opencode',
       apply: (res, cfg) => ({ ...cfg, opencode_cookies: res.cookies, opencode_org_id: res.org_id }),
@@ -1315,6 +1326,7 @@ import ServiceManager from '../components/ServiceManager.astro';
     const iconMap: Record<string, string> = {
       claude: '<img src="/icons/claude.svg" alt="" />',
       gemini: '<img src="/icons/gemini.svg" alt="" />',
+      aistudio: '<img src="/icons/gemini.svg" alt="" />',
       deepseek: '<img src="/icons/deepseek.svg" alt="" />',
       copilot: '<img class="icon-light" src="/icons/copilot-black.svg" alt="" /><img class="icon-dark" src="/icons/copilot-white.svg" alt="" />',
       openai: '<img src="/icons/openai.svg" alt="" />',
@@ -1686,6 +1698,39 @@ import ServiceManager from '../components/ServiceManager.astro';
       if (d.cost_month != null) {
         html += row('Spend this month', `$${Number(d.cost_month).toFixed(2)}`);
       }
+      body.innerHTML = staleWarning + html;
+      setAccent(svcId, severities.length ? worstSeverity(severities) : 'ok');
+
+    } else if (type === 'aistudio') {
+      // Billing-account credits (e.g. the Developer Program's monthly grant).
+      // The ring shows how much of the credit is left; monthly grants refill
+      // on the day the current period started.
+      const credits = Array.isArray(d.credits) ? d.credits : [];
+      const symbol = (cur: string) => cur === 'EUR' ? '€' : cur === 'USD' ? '$' : cur === 'GBP' ? '£' : `${cur} `;
+      const money = (v: any, cur: string) => `${symbol(cur)}${Number(v ?? 0).toFixed(2)}`;
+      const monthWindow = 30 * 24 * 3600 * 1000;
+      let html = planRow(null);
+      const severities: any[] = [];
+      if (!credits.length) {
+        html += row('Credits', 'None on this billing account');
+      }
+      credits.forEach((c: any, i: number) => {
+        const cur = c.currency ?? 'USD';
+        const extra = typeof c.total === 'number' ? `${money(c.used, cur)} of ${money(c.total, cur)}` : '';
+        if (typeof c.percent_used === 'number') {
+          severities.push(getUsageSeverity(c.percent_used, c.resets_at ?? null, c.monthly ? monthWindow : null));
+          if (i > 0) html += `<hr class="divider">`;
+          html += heroBlock(
+            c.monthly ? 'Monthly credit' : 'Credit',
+            { utilization: c.percent_used, resets_at: c.resets_at ?? null },
+            c.expires_at ? `Expires ${fmtDate(c.expires_at)}` : 'Does not refill',
+            c.monthly ? monthWindow : null,
+            extra,
+          );
+        }
+        html += row('Credit left', money(c.remaining, cur), 'big');
+        if (c.name) html += row('Source', escapeHtml(String(c.name)));
+      });
       body.innerHTML = staleWarning + html;
       setAccent(svcId, severities.length ? worstSeverity(severities) : 'ok');
 

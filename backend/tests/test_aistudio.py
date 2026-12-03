@@ -1,0 +1,141 @@
+import asyncio
+import hashlib
+import unittest
+from datetime import datetime, timezone
+from unittest.mock import patch
+
+import httpx
+
+from curl_parse import parse_aistudio_curl
+from fetchers import aistudio
+from fetchers.aistudio import _sapisid_auth, fetch_aistudio, parse_credits
+from thresholds import extract_history_metrics, extract_usage_percentages
+
+# Shape of a real BatchGetCredits response (ids replaced).
+MONTHLY_CREDIT = [[[
+    "Google Developer Program premium benefit - CREDIT_TYPE_MONTHLY",
+    "billingAccounts/000000-AAAAAA-BBBBBB",
+    ["EUR", "8", 990000000],
+    ["EUR", None, 137878000],
+    ["EUR", "8", 852122000],
+    "credit-id-CREDIT_TYPE_MONTHLY-x",
+    [1],
+    ["1795766400"],             # 2026-11-27T08:00:00Z, start of this month's grant
+    ["1827338141", 346405722],  # 2027-11-27, benefit expiry
+]]]
+
+NOW = datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc)
+
+CURL = """curl --url 'https://alkalimakersuite-pa.clients6.google.com/$rpc/google.internal.alkali.applications.makersuite.v1.MakerSuiteService/BatchGetCredits' \\
+  -H 'authorization: SAPISIDHASH 1_abc' \\
+  -H 'content-type: application/json+protobuf' \\
+  -b 'SID=sid; __Secure-1PSID=p1; SAPISID=sap; __Secure-1PAPISID=sap1; __Secure-3PAPISID=sap3' \\
+  -H 'origin: https://aistudio.google.com' \\
+  -H 'x-goog-api-key: AIzaTestKey' \\
+  -H 'x-goog-authuser: 1' \\
+  --data-raw '[["billingAccounts/000000-AAAAAA-BBBBBB"]]'"""
+
+
+class ParseCreditsTests(unittest.TestCase):
+    def test_monthly_credit(self):
+        data = parse_credits(MONTHLY_CREDIT, now=NOW)
+        credit = data["credits"][0]
+        self.assertEqual(credit["name"], "Google Developer Program premium benefit")
+        self.assertTrue(credit["monthly"])
+        self.assertEqual(credit["currency"], "EUR")
+        self.assertAlmostEqual(credit["total"], 8.99)
+        self.assertAlmostEqual(credit["used"], 0.137878)
+        self.assertAlmostEqual(credit["remaining"], 8.852122)
+        self.assertEqual(credit["period_start"], "2026-11-27T08:00:00+00:00")
+        self.assertEqual(credit["resets_at"], "2026-12-27T08:00:00+00:00")
+        self.assertEqual(credit["expires_at"], "2027-11-27T17:55:41+00:00")
+        self.assertEqual(data["remaining"], 8.85)
+        self.assertEqual(data["used"], 0.14)
+        self.assertEqual(data["percent_used"], 1.53)
+        self.assertEqual(data["resets_at"], "2026-12-27T08:00:00+00:00")
+
+    def test_refill_rolls_past_now_and_clamps_month_end(self):
+        jan31 = int(datetime(2026, 1, 31, 8, tzinfo=timezone.utc).timestamp())
+        payload = [[["x - CREDIT_TYPE_MONTHLY", "b", ["USD", "10"], ["USD", "1"], ["USD", "9"], "id", [1], [str(jan31)]]]]
+        data = parse_credits(payload, now=datetime(2026, 2, 10, tzinfo=timezone.utc))
+        self.assertEqual(data["resets_at"], "2026-02-28T08:00:00+00:00")
+
+    def test_empty_and_garbage(self):
+        self.assertEqual(parse_credits([]), {"credits": []})
+        self.assertEqual(parse_credits([[]]), {"credits": []})
+        self.assertEqual(parse_credits([[["only name"]]]), {"credits": []})
+
+    def test_thresholds(self):
+        data = parse_credits(MONTHLY_CREDIT, now=NOW)
+        self.assertEqual(extract_usage_percentages("aistudio", data), {"monthly": 1.53})
+        metrics = extract_history_metrics("aistudio", data)
+        self.assertEqual(metrics["remaining"], {"label": "Credit remaining", "unit": "EUR", "value": 8.85})
+
+
+class SapisidTests(unittest.TestCase):
+    def test_hash_matches_google_scheme(self):
+        auth = _sapisid_auth({"SAPISID": "s", "__Secure-1PAPISID": "s1"}, now=100)
+        h = hashlib.sha1(b"100 s https://aistudio.google.com").hexdigest()
+        h1 = hashlib.sha1(b"100 s1 https://aistudio.google.com").hexdigest()
+        self.assertEqual(auth, f"SAPISIDHASH 100_{h} SAPISID1PHASH 100_{h1}")
+
+    def test_no_sapisid(self):
+        self.assertIsNone(_sapisid_auth({"SID": "x"}))
+
+
+class CurlParseTests(unittest.TestCase):
+    def test_parse(self):
+        out = parse_aistudio_curl(CURL)
+        self.assertEqual(out["billing_account"], "000000-AAAAAA-BBBBBB")
+        self.assertEqual(out["api_key"], "AIzaTestKey")
+        self.assertEqual(out["authuser"], "1")
+        self.assertIn("SAPISID=sap", out["cookies"])
+
+    def test_missing_billing_account(self):
+        with self.assertRaises(ValueError):
+            parse_aistudio_curl(CURL.replace("billingAccounts/000000-AAAAAA-BBBBBB", ""))
+
+
+class FetchTests(unittest.TestCase):
+    CONFIG = {
+        "aistudio_cookies": "SID=sid; SAPISID=sap; __Secure-1PAPISID=sap1",
+        "aistudio_billing_account": "000000-AAAAAA-BBBBBB",
+    }
+
+    def _run(self, handler, config=None):
+        seen = {}
+
+        def capture(request):
+            seen["request"] = request
+            return handler(request)
+
+        transport = httpx.MockTransport(capture)
+        real_client = httpx.AsyncClient
+
+        def client(*args, **kwargs):
+            kwargs["transport"] = transport
+            return real_client(*args, **kwargs)
+
+        with patch.object(aistudio.httpx, "AsyncClient", client):
+            result = asyncio.run(fetch_aistudio(dict(config or self.CONFIG)))
+        return result, seen.get("request")
+
+    def test_not_configured(self):
+        self.assertFalse(asyncio.run(fetch_aistudio({}))["configured"])
+
+    def test_ok(self):
+        result, request = self._run(lambda r: httpx.Response(200, json=MONTHLY_CREDIT))
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["currency"], "EUR")
+        self.assertEqual(request.content, b'[["billingAccounts/000000-AAAAAA-BBBBBB"]]')
+        self.assertTrue(request.headers["authorization"].startswith("SAPISIDHASH "))
+        self.assertEqual(request.headers["x-goog-api-key"], aistudio.DEFAULT_WEB_API_KEY)
+
+    def test_expired_session(self):
+        result, _ = self._run(lambda r: httpx.Response(401, json=[16, "Unauthenticated"]))
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["error"], aistudio.SESSION_EXPIRED_MSG)
+
+
+if __name__ == "__main__":
+    unittest.main()
