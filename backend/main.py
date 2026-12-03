@@ -74,6 +74,7 @@ import email_notifier
 import oidc
 import two_factor as mfa
 import push_notifier
+import webhook
 from thresholds import APPLICABLE_THRESHOLDS, extract_history_metrics, extract_usage_percentages
 from curl_parse import parse_curl, parse_gemini_curl, parse_openai_session_curl, parse_chatgpt_curl, parse_ollama_curl, parse_opencode_curl, parse_aistudio_curl
 from fetchers.claude import fetch_claude
@@ -194,6 +195,8 @@ async def _check_thresholds_and_notify(user_service: dict, data: dict):
                     )
                 except push_notifier.PushNotifierError as e:
                     logger.info("Skipped threshold push for service id=%s: %s", svc_id, e)
+                except Exception:
+                    logger.exception("Threshold push failed for service id=%s", svc_id)
                 else:
                     # Only a successful delivery consumes this crossing. If
                     # every device failed (or none are subscribed), leave it
@@ -201,6 +204,41 @@ async def _check_thresholds_and_notify(user_service: dict, data: dict):
                     await set_service_notify_armed(svc_id, threshold_type, False)
         elif not armed:
             await set_service_notify_armed(svc_id, threshold_type, True)
+
+        try:
+            await _check_webhook(user_service, threshold_type, threshold, pct)
+        except Exception:
+            logger.exception("Webhook check failed for service id=%s", svc_id)
+
+
+async def _check_webhook(user_service: dict, threshold_type: str, threshold, pct):
+    """Same once-per-crossing logic as the push above, but tracked under its
+    own state key so push and webhook deliveries can't consume each other's
+    crossing. With `on_recover`, dropping back below the threshold calls the
+    webhook again (event "recovered") before re-arming."""
+    cfg = webhook.get_config(user_service.get("notify_thresholds"))
+    if not cfg:
+        return
+    svc_id = user_service["id"]
+    state_key = f"webhook:{threshold_type}"
+    armed = await get_service_notify_armed(svc_id, state_key)
+    exceeded = pct >= threshold
+    if exceeded == (not armed):
+        return  # nothing changed since the last delivery
+
+    event = "exceeded" if exceeded else "recovered"
+    if event == "recovered" and not cfg.get("on_recover"):
+        await set_service_notify_armed(svc_id, state_key, True)
+        return
+    variables = webhook.template_vars(user_service, event, threshold_type, threshold, pct)
+    try:
+        await webhook.send(cfg, variables, recovered=event == "recovered")
+    except webhook.WebhookError as e:
+        # Leave the state as is so the next refresh retries the delivery.
+        logger.warning("Webhook (%s, %s) failed for service id=%s: %s", event, threshold_type, svc_id, e)
+        return
+    logger.info("Webhook (%s, %s) delivered for service id=%s", event, threshold_type, svc_id)
+    await set_service_notify_armed(svc_id, state_key, not exceeded)
 
 
 def _apply_manual_plan(svc_type: str, config: dict, data: dict) -> None:
@@ -1154,6 +1192,31 @@ async def aistudio_import_curl(item: CurlItem):
         return {"status": "ok", **parsed}
     except ValueError as e:
         return {"status": "error", "error": str(e)}
+
+
+class WebhookTestRequest(BaseModel):
+    webhook: dict
+    service_id: Optional[int] = None
+    service_type: str = ""
+    name: str = ""
+
+
+@app.post("/api/webhook/test")
+async def test_webhook(req: WebhookTestRequest, user: dict = Depends(get_current_user)):
+    """Backs the service modal's "Send test" button: fires the webhook as
+    configured in the form (saved or not) with event "test"."""
+    svc = {"id": req.service_id or "", "name": req.name, "service_type": req.service_type}
+    if req.service_id:
+        existing = await get_user_service(req.service_id, user["id"])
+        if existing:
+            svc = existing
+    thresholds = APPLICABLE_THRESHOLDS.get(svc.get("service_type"), ()) or ("monthly",)
+    variables = webhook.template_vars(svc, "test", thresholds[0], 90, 91.5)
+    try:
+        result = await webhook.send({**req.webhook, "enabled": True}, variables)
+    except webhook.WebhookError as e:
+        return {"status": "error", "error": str(e)}
+    return {"status": "ok", **result}
 
 class GenericTestRequest(BaseModel):
     config: dict

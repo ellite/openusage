@@ -303,8 +303,8 @@
           <div id="notify-thresholds-section" style="display: none;">
             <hr class="modal-divider" />
             <div class="form-group">
-              <label>Push notification thresholds</label>
-              <p class="msg-hint">Notify this device when usage crosses these percentages. Leave a field blank to skip that one.</p>
+              <label>Notification thresholds</label>
+              <p class="msg-hint">Send a push notification (and call the webhook below, if set) when usage crosses these percentages. Leave a field blank to skip that one.</p>
             </div>
             <div class="form-row">
               <div class="form-group" id="notify-session-group" style="display: none;">
@@ -320,6 +320,56 @@
                 <input type="number" id="notify-monthly-threshold" min="1" max="100" placeholder="e.g. 90" />
               </div>
             </div>
+
+            <details id="webhook-details" class="webhook-details">
+              <summary>Webhook</summary>
+              <div class="webhook-body">
+                <div class="form-group">
+                  <label for="webhook-enabled" style="display:flex;align-items:center;gap:8px;">
+                    <input type="checkbox" id="webhook-enabled" style="width:auto;" />
+                    Call a webhook when a threshold above is crossed
+                  </label>
+                </div>
+                <div class="form-row">
+                  <div class="form-group" style="flex: 3;">
+                    <label for="webhook-url">URL</label>
+                    <input type="text" id="webhook-url" placeholder="https://example.com/hooks/switch-provider" />
+                  </div>
+                  <div class="form-group" style="flex: 1;">
+                    <label for="webhook-method">Method</label>
+                    <select id="webhook-method" class="form-select">
+                      <option value="POST">POST</option>
+                      <option value="PUT">PUT</option>
+                      <option value="PATCH">PATCH</option>
+                      <option value="GET">GET</option>
+                      <option value="DELETE">DELETE</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="webhook-headers">Headers (JSON, optional)</label>
+                  <textarea id="webhook-headers" placeholder={`{"Authorization": "Bearer your-token"}`}></textarea>
+                </div>
+                <div class="form-group">
+                  <label for="webhook-body">Body (optional)</label>
+                  <textarea id="webhook-body" placeholder={`{"event": "{{event}}", "service": "{{service_name}}", "percent_used": {{percent_used}}}`}></textarea>
+                  <p class="msg-hint">Sent as JSON when it parses as JSON, otherwise as plain text. Placeholders: <code>{`{{event}}`}</code> (exceeded / recovered / test), <code>{`{{service_name}}`}</code>, <code>{`{{service_type}}`}</code>, <code>{`{{service_id}}`}</code>, <code>{`{{threshold_type}}`}</code>, <code>{`{{threshold}}`}</code>, <code>{`{{percent_used}}`}</code>, <code>{`{{timestamp}}`}</code>. They also work in the URL and headers.</p>
+                </div>
+                <div class="form-group">
+                  <label for="webhook-on-recover" style="display:flex;align-items:center;gap:8px;">
+                    <input type="checkbox" id="webhook-on-recover" style="width:auto;" />
+                    Also call it when usage drops back below the threshold (reset or refill)
+                  </label>
+                </div>
+                <div class="form-group" id="webhook-recover-body-group" style="display: none;">
+                  <label for="webhook-recover-body">Recovery body (optional)</label>
+                  <textarea id="webhook-recover-body" placeholder="Leave blank to reuse the body above with {{event}} = recovered"></textarea>
+                </div>
+                <p class="msg-hint">Each crossing fires once. A failed call (non-2xx or unreachable) is retried on the next refresh.</p>
+                <button type="button" id="webhook-test-btn" class="btn btn-sm">Send test</button>
+                <span id="webhook-test-result" class="msg-hint"></span>
+              </div>
+            </details>
           </div>
 
           <div id="modal-error" class="auth-error" style="display: none; margin-top: 12px;"></div>
@@ -798,6 +848,21 @@
       color: var(--text-muted);
       display: block;
       margin-bottom: 6px;
+    }
+    .webhook-details {
+      margin-top: 4px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+    }
+    .webhook-details summary {
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+    .webhook-body {
+      margin-top: 12px;
     }
     .msg-hint {
       font-size: 12px;
@@ -1671,6 +1736,7 @@
         (document.getElementById('notify-session-threshold') as HTMLInputElement).value = notify.session_threshold ?? '';
         (document.getElementById('notify-weekly-threshold') as HTMLInputElement).value = notify.weekly_threshold ?? '';
         (document.getElementById('notify-monthly-threshold') as HTMLInputElement).value = notify.monthly_threshold ?? '';
+        setWebhookForm(notify.webhook);
       } else {
         if (modalTitle) modalTitle.textContent = 'Add Service';
         if (editIdInput) editIdInput.value = '';
@@ -1699,6 +1765,7 @@
         (document.getElementById('notify-session-threshold') as HTMLInputElement).value = '';
         (document.getElementById('notify-weekly-threshold') as HTMLInputElement).value = '';
         (document.getElementById('notify-monthly-threshold') as HTMLInputElement).value = '';
+        setWebhookForm(null);
       }
 
       resetPasswordToggle('custom-api-key', 'custom-api-key-toggle-btn');
@@ -2177,6 +2244,73 @@
       }
     });
 
+    // Webhook (stored in notify_thresholds.webhook, see backend/webhook.py)
+    function readWebhookForm() {
+      const val = (id: string) => (document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement).value.trim();
+      return {
+        enabled: (document.getElementById('webhook-enabled') as HTMLInputElement).checked,
+        url: val('webhook-url'),
+        method: (document.getElementById('webhook-method') as HTMLSelectElement).value,
+        headers: val('webhook-headers'),
+        body: val('webhook-body'),
+        on_recover: (document.getElementById('webhook-on-recover') as HTMLInputElement).checked,
+        recover_body: val('webhook-recover-body'),
+      };
+    }
+
+    function setWebhookForm(cfg: any) {
+      const w = cfg || {};
+      (document.getElementById('webhook-enabled') as HTMLInputElement).checked = !!w.enabled;
+      (document.getElementById('webhook-url') as HTMLInputElement).value = w.url || '';
+      (document.getElementById('webhook-method') as HTMLSelectElement).value = w.method || 'POST';
+      (document.getElementById('webhook-headers') as HTMLTextAreaElement).value = w.headers || '';
+      (document.getElementById('webhook-body') as HTMLTextAreaElement).value = w.body || '';
+      (document.getElementById('webhook-on-recover') as HTMLInputElement).checked = !!w.on_recover;
+      (document.getElementById('webhook-recover-body') as HTMLTextAreaElement).value = w.recover_body || '';
+      const details = document.getElementById('webhook-details') as HTMLDetailsElement;
+      if (details) details.open = !!w.enabled;
+      const result = document.getElementById('webhook-test-result');
+      if (result) { result.textContent = ''; result.className = 'msg-hint'; }
+      updateWebhookRecoverBody();
+    }
+
+    function updateWebhookRecoverBody() {
+      const on = (document.getElementById('webhook-on-recover') as HTMLInputElement).checked;
+      const group = document.getElementById('webhook-recover-body-group');
+      if (group) group.style.display = on ? 'block' : 'none';
+    }
+
+    document.getElementById('webhook-on-recover')?.addEventListener('change', updateWebhookRecoverBody);
+
+    document.getElementById('webhook-test-btn')?.addEventListener('click', async () => {
+      const result = document.getElementById('webhook-test-result');
+      const token = getAuthToken();
+      if (!token || !result) return;
+      const editId = (document.getElementById('edit-service-id') as HTMLInputElement).value;
+      result.textContent = 'Sending...';
+      result.className = 'msg-hint';
+      try {
+        const r = await fetch('/api/webhook/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+          body: JSON.stringify({
+            webhook: readWebhookForm(),
+            service_id: editId ? parseInt(editId) : null,
+            service_type: serviceTypeSelect.value,
+            name: (document.getElementById('service-name') as HTMLInputElement).value.trim(),
+          }),
+        });
+        const res = await r.json();
+        if (res.status === 'ok') {
+          result.textContent = `Delivered (HTTP ${res.status_code})`;
+          result.className = 'msg-hint success';
+        } else throw new Error(res.error || res.detail || 'Webhook failed');
+      } catch (e: any) {
+        result.textContent = e.message || 'Webhook failed';
+        result.className = 'msg-hint error';
+      }
+    });
+
     // Copilot Device Login
     let copilotPollActive = false;
     let copilotPollTimeout: any = null;
@@ -2370,7 +2504,20 @@
         session_threshold: readThreshold('session'),
         weekly_threshold: readThreshold('weekly'),
         monthly_threshold: readThreshold('monthly'),
-      };
+      } as Record<string, any>;
+      // Only store a webhook block once one is filled in: any change to
+      // notify_thresholds re-arms already-sent pushes (see db.update_user_service).
+      const webhookForm = readWebhookForm();
+      if (applicableThresholds.length && (webhookForm.enabled || webhookForm.url)) {
+        notify_thresholds.webhook = webhookForm;
+      }
+      if (notify_thresholds.webhook?.enabled && !notify_thresholds.webhook.url) {
+        if (errEl) {
+          errEl.textContent = 'Enter a webhook URL, or untick the webhook.';
+          errEl.style.display = 'block';
+        }
+        return;
+      }
 
       const store_history = (document.getElementById('service-store-history') as HTMLInputElement).checked;
 
