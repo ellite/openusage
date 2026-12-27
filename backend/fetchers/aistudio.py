@@ -22,7 +22,8 @@ documented):
     [8] [expiry seconds as str, nanos]
 
 Grants don't reset: each new month adds another entry with its own expiry, and
-unspent ones stay usable. The card shows one balance summed over them.
+unspent ones stay usable. The card shows one balance summed over them, as a
+share of the newest monthly grant.
 """
 import hashlib
 import logging
@@ -123,10 +124,12 @@ def parse_credits(payload, now: datetime | None = None) -> dict:
             (m[0] for m in (entry[2], entry[3], entry[4]) if isinstance(m, list) and m and m[0]),
             "USD",
         )
+        monthly = "CREDIT_TYPE_MONTHLY" in name
         period_start = _seconds(entry[7]) if len(entry) > 7 else None
         expires = _seconds(entry[8]) if len(entry) > 8 else None
         credit = {
             "name": _label(name),
+            "monthly": monthly,
             "currency": currency,
             "total": total,
             "used": used,
@@ -142,17 +145,18 @@ def parse_credits(payload, now: datetime | None = None) -> dict:
     if credits:
         currency = credits[0]["currency"]
         same = [c for c in credits if c["currency"] == currency]
-        # Spent-out grants would inflate the used share forever, so they only
-        # count when nothing else is left (which then reads as 100% used).
-        same = [c for c in same if (c["remaining"] or 0) > 0] or same
-        total = sum(c["total"] or 0 for c in same)
-        used = sum(c["used"] or 0 for c in same)
         data["currency"] = currency
-        data["remaining"] = round(sum(c["remaining"] or 0 for c in same), 2)
-        data["total"] = round(total, 2)
-        data["used"] = round(used, 2)
-        if total:
-            data["percent_used"] = round(used / total * 100, 2)
+        remaining = sum(c["remaining"] or 0 for c in same)
+        data["remaining"] = round(remaining, 2)
+        # The share is measured against one month's grant (the newest), so a
+        # refill reads full again; anything carried over is on top, capped.
+        monthly = [c for c in same if c["monthly"]] or same
+        grant = max(monthly, key=lambda c: c["period_start"] or "")["total"]
+        if grant:
+            data["grant"] = round(grant, 2)
+            left = min(remaining / grant * 100, 100)
+            data["percent_used"] = round(100 - left, 2)
+        data["used"] = round(sum(c["used"] or 0 for c in same), 2)
     return data
 
 

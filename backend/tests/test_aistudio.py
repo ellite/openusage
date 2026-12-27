@@ -53,27 +53,21 @@ class ParseCreditsTests(unittest.TestCase):
         self.assertNotIn("resets_at", data)
 
     @staticmethod
-    def _grant(total, used, remaining, expires="1900000000"):
+    def _grant(total, used, remaining, start="1795766400", expires="1900000000"):
         return ["x - CREDIT_TYPE_MONTHLY", "b", ["EUR", total], ["EUR", used], ["EUR", remaining],
-                "id", [1], ["1795766400"], [expires]]
+                "id", [1], [start], [expires]]
 
-    def test_grants_are_summed(self):
-        data = parse_credits([[self._grant("9", "8", "1"), self._grant("9", "0", "9")]], now=NOW)
-        self.assertEqual((data["remaining"], data["used"], data["total"]), (10, 8, 18))
-        self.assertEqual(data["percent_used"], 44.44)
+    def test_refill_reads_full_with_leftover_on_top(self):
+        data = parse_credits([[self._grant("9", "8", "1"), self._grant("10", "0", "10", start="1798358400")]], now=NOW)
+        self.assertEqual((data["remaining"], data["grant"], data["percent_used"]), (11, 10, 0))
 
-    def test_spent_and_expired_grants_leave_the_total(self):
-        data = parse_credits([[
-            self._grant("9", "9", "0"),
-            self._grant("9", "1", "8", expires="1000"),
-            self._grant("9", "0", "9"),
-        ]], now=NOW)
-        self.assertEqual((data["remaining"], data["total"], data["percent_used"]), (9, 9, 0))
-        self.assertEqual(len(data["credits"]), 2)
+    def test_share_is_of_the_newest_grant(self):
+        data = parse_credits([[self._grant("10", "5", "5", start="1798358400"), self._grant("9", "9", "0")]], now=NOW)
+        self.assertEqual((data["grant"], data["percent_used"]), (10, 50))
 
-    def test_all_spent_reads_fully_used(self):
-        data = parse_credits([[self._grant("9", "9", "0")]], now=NOW)
-        self.assertEqual(data["percent_used"], 100)
+    def test_expired_grants_are_ignored(self):
+        data = parse_credits([[self._grant("9", "1", "8", expires="1000"), self._grant("9", "9", "0")]], now=NOW)
+        self.assertEqual((data["remaining"], data["percent_used"], len(data["credits"])), (0, 100, 1))
 
     def test_empty_and_garbage(self):
         self.assertEqual(parse_credits([]), {"credits": []})

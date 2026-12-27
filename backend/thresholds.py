@@ -79,7 +79,7 @@ def extract_usage_percentages(service_type: str, data: dict) -> dict:
             out["monthly"] = max(pcts)
 
     elif service_type == "aistudio":
-        # Percent spent of the combined credit grants.
+        # How far the balance is below one month's grant.
         pct = _num(data.get("percent_used"))
         if pct is not None:
             out["monthly"] = pct

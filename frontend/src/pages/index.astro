@@ -1704,7 +1704,7 @@ import ServiceManager from '../components/ServiceManager.astro';
     } else if (type === 'aistudio') {
       // Billing-account credits (e.g. the Developer Program's monthly grant).
       // Grants never reset, they pile up until spent or expired: one ring for
-      // the combined balance, then one row per grant with its expiry.
+      // the combined balance against a month's grant, then one row per grant with its expiry.
       const credits = Array.isArray(d.credits) ? d.credits : [];
       const symbol = (cur: string) => cur === 'EUR' ? '€' : cur === 'USD' ? '$' : cur === 'GBP' ? '£' : `${cur} `;
       const money = (v: any, cur: string) => `${symbol(cur)}${Number(v ?? 0).toFixed(2)}`;
@@ -1721,7 +1721,7 @@ import ServiceManager from '../components/ServiceManager.astro';
             { utilization: d.percent_used, resets_at: null },
             'Does not reset',
             null,
-            `${money(d.used, d.currency)} of ${money(d.total, d.currency)}`,
+            `${money(d.grant, d.currency)} a month`,
           );
         }
         html += row('Credit left', money(d.remaining, d.currency), 'big');
