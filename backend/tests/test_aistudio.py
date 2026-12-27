@@ -41,24 +41,39 @@ class ParseCreditsTests(unittest.TestCase):
         data = parse_credits(MONTHLY_CREDIT, now=NOW)
         credit = data["credits"][0]
         self.assertEqual(credit["name"], "Google Developer Program premium benefit")
-        self.assertTrue(credit["monthly"])
         self.assertEqual(credit["currency"], "EUR")
         self.assertAlmostEqual(credit["total"], 8.99)
         self.assertAlmostEqual(credit["used"], 0.137878)
         self.assertAlmostEqual(credit["remaining"], 8.852122)
         self.assertEqual(credit["period_start"], "2026-11-27T08:00:00+00:00")
-        self.assertEqual(credit["resets_at"], "2026-12-27T08:00:00+00:00")
         self.assertEqual(credit["expires_at"], "2027-11-27T17:55:41+00:00")
         self.assertEqual(data["remaining"], 8.85)
         self.assertEqual(data["used"], 0.14)
         self.assertEqual(data["percent_used"], 1.53)
-        self.assertEqual(data["resets_at"], "2026-12-27T08:00:00+00:00")
+        self.assertNotIn("resets_at", data)
 
-    def test_refill_rolls_past_now_and_clamps_month_end(self):
-        jan31 = int(datetime(2026, 1, 31, 8, tzinfo=timezone.utc).timestamp())
-        payload = [[["x - CREDIT_TYPE_MONTHLY", "b", ["USD", "10"], ["USD", "1"], ["USD", "9"], "id", [1], [str(jan31)]]]]
-        data = parse_credits(payload, now=datetime(2026, 2, 10, tzinfo=timezone.utc))
-        self.assertEqual(data["resets_at"], "2026-02-28T08:00:00+00:00")
+    @staticmethod
+    def _grant(total, used, remaining, expires="1900000000"):
+        return ["x - CREDIT_TYPE_MONTHLY", "b", ["EUR", total], ["EUR", used], ["EUR", remaining],
+                "id", [1], ["1795766400"], [expires]]
+
+    def test_grants_are_summed(self):
+        data = parse_credits([[self._grant("9", "8", "1"), self._grant("9", "0", "9")]], now=NOW)
+        self.assertEqual((data["remaining"], data["used"], data["total"]), (10, 8, 18))
+        self.assertEqual(data["percent_used"], 44.44)
+
+    def test_spent_and_expired_grants_leave_the_total(self):
+        data = parse_credits([[
+            self._grant("9", "9", "0"),
+            self._grant("9", "1", "8", expires="1000"),
+            self._grant("9", "0", "9"),
+        ]], now=NOW)
+        self.assertEqual((data["remaining"], data["total"], data["percent_used"]), (9, 9, 0))
+        self.assertEqual(len(data["credits"]), 2)
+
+    def test_all_spent_reads_fully_used(self):
+        data = parse_credits([[self._grant("9", "9", "0")]], now=NOW)
+        self.assertEqual(data["percent_used"], 100)
 
     def test_empty_and_garbage(self):
         self.assertEqual(parse_credits([]), {"credits": []})

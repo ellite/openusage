@@ -20,6 +20,9 @@ documented):
         [currency, units (str|null), nanos (int|null)]
     [5] credit id   [6] [state]   [7] [period start, unix seconds as str]
     [8] [expiry seconds as str, nanos]
+
+Grants don't reset: each new month adds another entry with its own expiry, and
+unspent ones stay usable. The card shows one balance summed over them.
 """
 import hashlib
 import logging
@@ -94,29 +97,6 @@ def _iso(seconds: int | None) -> str | None:
     return datetime.fromtimestamp(seconds, tz=timezone.utc).isoformat()
 
 
-def _add_month(dt: datetime) -> datetime:
-    year, month = (dt.year + 1, 1) if dt.month == 12 else (dt.year, dt.month + 1)
-    for day in (dt.day, 30, 29, 28):
-        try:
-            return dt.replace(year=year, month=month, day=day)
-        except ValueError:
-            continue
-    return dt
-
-
-def _next_refill(period_start: int | None, now: datetime) -> str | None:
-    """Monthly grants refill on the same day each month as the current period
-    started. Google doesn't send the next refill date, so derive it."""
-    if period_start is None:
-        return None
-    refill = datetime.fromtimestamp(period_start, tz=timezone.utc)
-    for _ in range(24):
-        refill = _add_month(refill)
-        if refill > now:
-            return refill.isoformat()
-    return None
-
-
 def _label(name: str) -> str:
     """"Google Developer Program premium benefit - CREDIT_TYPE_MONTHLY" ->
     "Google Developer Program premium benefit"."""
@@ -143,27 +123,28 @@ def parse_credits(payload, now: datetime | None = None) -> dict:
             (m[0] for m in (entry[2], entry[3], entry[4]) if isinstance(m, list) and m and m[0]),
             "USD",
         )
-        monthly = "CREDIT_TYPE_MONTHLY" in name
         period_start = _seconds(entry[7]) if len(entry) > 7 else None
         expires = _seconds(entry[8]) if len(entry) > 8 else None
         credit = {
             "name": _label(name),
-            "monthly": monthly,
             "currency": currency,
             "total": total,
             "used": used,
             "remaining": remaining,
             "percent_used": round(used / total * 100, 2) if total and used is not None else None,
             "period_start": _iso(period_start),
-            "resets_at": _next_refill(period_start, now) if monthly else None,
             "expires_at": _iso(expires),
         }
-        credits.append(credit)
+        if expires is None or expires > now.timestamp():
+            credits.append(credit)
 
     data = {"credits": credits}
     if credits:
         currency = credits[0]["currency"]
         same = [c for c in credits if c["currency"] == currency]
+        # Spent-out grants would inflate the used share forever, so they only
+        # count when nothing else is left (which then reads as 100% used).
+        same = [c for c in same if (c["remaining"] or 0) > 0] or same
         total = sum(c["total"] or 0 for c in same)
         used = sum(c["used"] or 0 for c in same)
         data["currency"] = currency
@@ -172,9 +153,6 @@ def parse_credits(payload, now: datetime | None = None) -> dict:
         data["used"] = round(used, 2)
         if total:
             data["percent_used"] = round(used / total * 100, 2)
-        resets = sorted(c["resets_at"] for c in same if c["resets_at"])
-        if resets:
-            data["resets_at"] = resets[0]
     return data
 
 

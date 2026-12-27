@@ -1703,34 +1703,37 @@ import ServiceManager from '../components/ServiceManager.astro';
 
     } else if (type === 'aistudio') {
       // Billing-account credits (e.g. the Developer Program's monthly grant).
-      // The ring shows how much of the credit is left; monthly grants refill
-      // on the day the current period started.
+      // Grants never reset, they pile up until spent or expired: one ring for
+      // the combined balance, then one row per grant with its expiry.
       const credits = Array.isArray(d.credits) ? d.credits : [];
       const symbol = (cur: string) => cur === 'EUR' ? '€' : cur === 'USD' ? '$' : cur === 'GBP' ? '£' : `${cur} `;
       const money = (v: any, cur: string) => `${symbol(cur)}${Number(v ?? 0).toFixed(2)}`;
-      const monthWindow = 30 * 24 * 3600 * 1000;
+      const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
       let html = planRow(null);
       const severities: any[] = [];
       if (!credits.length) {
         html += row('Credits', 'None on this billing account');
-      }
-      credits.forEach((c: any, i: number) => {
-        const cur = c.currency ?? 'USD';
-        const extra = typeof c.total === 'number' ? `${money(c.used, cur)} of ${money(c.total, cur)}` : '';
-        if (typeof c.percent_used === 'number') {
-          severities.push(getUsageSeverity(c.percent_used, c.resets_at ?? null, c.monthly ? monthWindow : null));
-          if (i > 0) html += `<hr class="divider">`;
+      } else {
+        if (typeof d.percent_used === 'number') {
+          severities.push(getUsageSeverity(d.percent_used, null, null));
           html += heroBlock(
-            c.monthly ? 'Monthly credit' : 'Credit',
-            { utilization: c.percent_used, resets_at: c.resets_at ?? null },
-            c.expires_at ? `Expires ${fmtDate(c.expires_at)}` : 'Does not refill',
-            c.monthly ? monthWindow : null,
-            extra,
+            'Credit',
+            { utilization: d.percent_used, resets_at: null },
+            'Does not reset',
+            null,
+            `${money(d.used, d.currency)} of ${money(d.total, d.currency)}`,
           );
         }
-        html += row('Credit left', money(c.remaining, cur), 'big');
-        if (c.name) html += row('Source', escapeHtml(String(c.name)));
-      });
+        html += row('Credit left', money(d.remaining, d.currency), 'big');
+        html += `<hr class="divider">`;
+        credits.forEach((c: any) => {
+          const cur = c.currency ?? 'USD';
+          html += row(
+            c.expires_at ? `Expires ${day(c.expires_at)}` : 'No expiry',
+            `${money(c.remaining, cur)} of ${money(c.total, cur)}`,
+          );
+        });
+      }
       body.innerHTML = staleWarning + html;
       setAccent(svcId, severities.length ? worstSeverity(severities) : 'ok');
 
