@@ -1785,28 +1785,29 @@ import ServiceManager from '../components/ServiceManager.astro';
         && Number.isFinite(Number(f.total))
         && Number(f.total) > 0;
       const hasRenderableProgress = fields.some(isRenderableProgress);
-      // A reset_date that follows a progress field (before the next progress
-      // field) belongs to that meter: each meter shows its own reset and the
-      // reset field isn't rendered again. If no progress field is followed by
-      // a reset_date (or there is only one reset_date), every meter shares the first one.
+      // A reset_date or reset_day that follows a progress field (before the
+      // next progress field) belongs to that meter. When two or more meters have
+      // one, each meter shows only its own reset and the reset field isn't
+      // rendered again; otherwise every meter shares the first reset_date.
+      // Pairing goes by field order, not by value: an idle window reports an
+      // empty reset, which must not borrow another meter's.
       const ownReset = new Map<any, any>();
-      const consumedResets = new Set<any>();
       let currentProgress: any = null;
       fields.forEach((f: any) => {
-        if (isRenderableProgress(f)) {
+        if (PROGRESS_FIELD_TYPES.has(f.type)) {
           currentProgress = f;
-        } else if (f.type === 'reset_date' && currentProgress && parseFlexibleDate(f.value)) {
-          if (!ownReset.has(currentProgress)) {
-            ownReset.set(currentProgress, f);
-            consumedResets.add(f);
-          }
+        } else if ((f.type === 'reset_date' || f.type === 'reset_day') && currentProgress) {
+          if (!ownReset.has(currentProgress)) ownReset.set(currentProgress, f);
         }
       });
-      const pairResets = ownReset.size > 0
-        && fields.filter((f: any) => f.type === 'reset_date' && parseFlexibleDate(f.value)).length > 1;
+      const pairResets = ownReset.size > 1;
+      const consumedResets = new Set<any>(ownReset.values());
       const resetFor = (f: any): string | null => {
         const rf = pairResets ? ownReset.get(f) : resetField;
-        const dt = rf ? parseFlexibleDate(rf.value) : null;
+        if (!rf) return null;
+        const dt = rf.type === 'reset_day'
+          ? nextDateForDayOfMonth(Number(rf.value))
+          : parseFlexibleDate(rf.value);
         return dt ? dt.toISOString() : null;
       };
       const planField = fields.find((f: any) => f.type === 'plan');
@@ -1895,6 +1896,7 @@ import ServiceManager from '../components/ServiceManager.astro';
             }
 
           } else if (ftype === 'reset_day') {
+            if (pairResets && consumedResets.has(f)) return;
             const d2 = nextDateForDayOfMonth(Number(f.value));
             if (!d2) {
               html += row(label, '—');
